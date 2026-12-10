@@ -1,0 +1,220 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>SNES Emulator Skeleton</title>
+    <style>
+        
+    </style>
+</head>
+<body>
+    <h2>SNES Emulator Skeleton</h2>
+
+    <div class="controls">
+        <input type="file" id="rom-input" accept=".sfc,.smc,.bin">
+        <button id="btn-reset" disabled>Reset</button>
+        <button id="btn-pause" disabled>Pause</button>
+        <button id="btn-step" disabled>Step (1 Inst)</button>
+    </div>
+
+    <canvas id="screen" width="256" height="224"></canvas>
+
+    <div id="status">ROMファイル (.sfc / .smc) を選択してください。</div>
+
+    <div class="keyguide">
+        キー割り当て (1P): 十字キー=矢印 / A=X / B=Z / X=S / Y=A / L=Q / R=W / Start=Enter / Select=Shift
+    </div>
+
+    <!-- 各コンポーネントの読み込み -->
+    <script src="cart.js"></script>
+    <script src="ppu.js"></script>
+    <script src="libspc.js"></script>
+    <script src="apu.js"></script>
+    <script src="dma.js"></script>
+    <script src="joypad.js"></script>
+    <script src="bus.js"></script>
+    <script src="cpu.js"></script>
+    <script src="snes.js"></script>
+
+    <!-- 起動・描画・入力バインディング -->
+    <script>
+        const canvas = document.getElementById('screen');
+        const ctx = canvas.getContext('2d');
+        const imageData = ctx.createImageData(256, 224);
+
+        const romInput = document.getElementById('rom-input');
+        const btnReset = document.getElementById('btn-reset');
+        const btnPause = document.getElementById('btn-pause');
+        const btnStep = document.getElementById('btn-step');
+        const statusEl = document.getElementById('status');
+
+        let emulator = null;
+        let isRunning = false;
+        let animFrameId = null;
+
+        function setStatus(text, isError = false) {
+            statusEl.textContent = text;
+            statusEl.className = isError ? 'error' : '';
+        }
+
+        function renderScreen() {
+            if (!emulator) return;
+            imageData.data.set(emulator.ppu.frameBuffer);
+            ctx.putImageData(imageData, 0, 0);
+        }
+
+        function updateDebugInfo() {
+            if (!emulator) return;
+            const c = emulator.cpu;
+            const pbr = c.pbr.toString(16).padStart(2, '0');
+            const pc = c.pc.toString(16).padStart(4, '0');
+            const a = c.a.toString(16).padStart(4, '0');
+            const x = c.x.toString(16).padStart(4, '0');
+            const y = c.y.toString(16).padStart(4, '0');
+            const sp = c.sp.toString(16).padStart(4, '0');
+            setStatus(`Running | PC: $${pbr}:${pc} | A:${a} X:${x} Y:${y} SP:${sp} | Mode: ${emulator.cart.isHiROM ? 'HiROM' : 'LoROM'}`);
+        }
+
+        // 実機NTSCのフレームレート(60.0988Hz)に合わせて進める。
+        // 120/144Hzモニタでも速くならず、遅延時の追い付きも最大3フレームに制限する
+        const FRAME_MS = 1000 / 60.0988;
+        let lastTime = 0;
+        let acc = 0;
+
+        function startLoop() {
+            if (animFrameId) cancelAnimationFrame(animFrameId); // 二重ループ防止
+            lastTime = 0;
+            acc = 0;
+            isRunning = true;
+            animFrameId = requestAnimationFrame(mainLoop);
+        }
+
+        function stopLoop() {
+            isRunning = false;
+            if (animFrameId) cancelAnimationFrame(animFrameId);
+            animFrameId = null;
+        }
+
+        function mainLoop(now) {
+            if (!isRunning || !emulator) return;
+            animFrameId = requestAnimationFrame(mainLoop);
+
+            if (!lastTime) lastTime = now;
+            acc += Math.min(now - lastTime, 100);
+            lastTime = now;
+
+            try {
+                let n = 0;
+                while (acc >= FRAME_MS && n < 3) {
+                    emulator.stepFrame();
+                    acc -= FRAME_MS;
+                    n++;
+                }
+                if (n > 0) {
+                    renderScreen();
+                    updateDebugInfo();
+                }
+            } catch (err) {
+                stopLoop();
+                btnPause.textContent = 'Resume';
+                renderScreen();
+                setStatus(`Stopped: ${err.message}`, true);
+                console.error(err);
+            }
+        }
+
+        // ROM読み込み
+        romInput.addEventListener('change', async (e) => {
+            const file = e.target.files[0];
+            if (!file) return;
+
+            stopLoop();
+
+            if (emulator) emulator.apu.stopAudio();
+            const buffer = await file.arrayBuffer();
+            emulator = new snes(buffer);
+            emulator.reset();
+            emulator.apu.startAudio();
+
+            btnReset.disabled = false;
+            btnPause.disabled = false;
+            btnStep.disabled = false;
+            btnPause.textContent = 'Pause';
+
+            startLoop();
+        });
+
+        // リセット
+        btnReset.addEventListener('click', () => {
+            if (!emulator) return;
+            emulator.reset();
+            emulator.apu.startAudio();
+            btnPause.textContent = 'Pause';
+            startLoop();
+        });
+
+        // 一時停止 / 再開
+        btnPause.addEventListener('click', () => {
+            if (!emulator) return;
+            if (isRunning) {
+                stopLoop();
+                btnPause.textContent = 'Resume';
+                updateDebugInfo();
+            } else {
+                btnPause.textContent = 'Pause';
+                emulator.apu.startAudio();
+                startLoop();
+            }
+        });
+
+        // 1命令ステップ実行（デバッグ用）
+        btnStep.addEventListener('click', () => {
+            if (!emulator) return;
+            stopLoop();
+            btnPause.textContent = 'Resume';
+            try {
+                emulator.cpu.step();
+                updateDebugInfo();
+            } catch (err) {
+                setStatus(`Stopped: ${err.message}`, true);
+                console.error(err);
+            }
+        });
+
+        // SNESコントローラ ビットマスク定義 (B, Y, Select, Start, Up, Down, Left, Right, A, X, L, R)
+        const KEY_MAP = {
+            'KeyZ':       0x8000, // B
+            'KeyA':       0x4000, // Y
+            'ShiftLeft':  0x2000, // Select
+            'ShiftRight': 0x2000, // Select
+            'Enter':      0x1000, // Start
+            'ArrowUp':    0x0800, // Up
+            'ArrowDown':  0x0400, // Down
+            'ArrowLeft':  0x0200, // Left
+            'ArrowRight': 0x0100, // Right
+            'KeyX':       0x0080, // A
+            'KeyS':       0x0040, // X
+            'KeyQ':       0x0020, // L
+            'KeyW':       0x0010, // R
+        };
+
+        window.addEventListener('keydown', (e) => {
+            if (!emulator || !(e.code in KEY_MAP)) return;
+            e.preventDefault();
+            emulator.joypad.setButton(0, KEY_MAP[e.code], true);
+        });
+
+        // フォーカスを失ったらキーが押しっぱなしになるのを防ぐ
+        window.addEventListener('blur', () => {
+            if (emulator) emulator.joypad.state.fill(0);
+        });
+
+        window.addEventListener('keyup', (e) => {
+            if (!emulator || !(e.code in KEY_MAP)) return;
+            e.preventDefault();
+            emulator.joypad.setButton(0, KEY_MAP[e.code], false);
+        });
+    </script>
+</body>
+</html>

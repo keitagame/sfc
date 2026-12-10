@@ -1,0 +1,687 @@
+<!doctype html>
+<html lang="ja">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
+    <title>SNES エミュレータ</title>
+    <style>
+      @font-face {
+        font-family: "Renner";
+        src: url("Renner.ttf") format("truetype");
+        font-weight: normal;
+        font-style: normal;
+        font-display: swap;
+      }
+
+      :root {
+        --bg: #dcd8d2;
+        --panel: #eceae6;
+        --ink: #25222b;
+        --muted: #6c6874;
+        --line: #ffffff;
+        --accent: #ffffff;
+        --on-accent: #fff;
+        --screen: #000;
+        box-sizing: border-box;
+        font-family: "Renner", sans-serif;
+        padding-top: env(safe-area-inset-top, 0px);
+        padding-bottom: env(safe-area-inset-bottom, 0px);
+      }
+      @media (prefers-color-scheme: dark) {
+        :root:not([data-theme="light"]) {
+          --bg: #1b1a20;
+          --panel: #25232c;
+          --ink: #ffffff;
+          --muted: #9a96a6;
+          --line: #3a3745;
+          --accent: #000000;
+          --on-accent: #ffffff;
+          color-scheme: dark;
+        }
+      }
+      :root[data-theme="dark"] {
+        --bg: #1b1a20;
+        --panel: #25232c;
+        --ink: #ebe8f2;
+        --muted: #9a96a6;
+        --line: #3a3745;
+        --accent: #fdfdfd;
+        --on-accent: #17142a;
+        color-scheme: dark;
+      }
+      html {
+        scroll-padding-top: env(safe-area-inset-top, 0px);
+      }
+      * {
+        box-sizing: border-box;
+      }
+      html,
+      body {
+        height: 100%;
+        touch-action: none;
+        overscroll-behavior: none;
+        -webkit-user-select: none;
+        user-select: none;
+        -webkit-touch-callout: none;
+        -webkit-text-size-adjust: 100%;
+      }
+      body {
+        margin: 0;
+        background: #000;
+        color: var(--ink);
+      }
+      main {
+        height: 100%;
+        display: flex;
+        flex-direction: column;
+      }
+      #stage {
+        position: relative;
+        flex: 1;
+        min-height: 0;
+        container-type: size;
+        display: grid;
+        place-items: center;
+        background: var(--screen);
+      }
+      canvas {
+        display: block;
+        width: min(100cqw, 133.333cqh);
+        aspect-ratio: 4/3;
+        image-rendering: pixelated;
+        background: var(--screen);
+      }
+      #empty {
+        position: absolute;
+        inset: 0;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+      }
+      #stage.drag {
+        outline: 3px dashed var(--accent);
+        outline-offset: -8px;
+      }
+      b {
+        border: 1px solid rgb(96, 96, 96);
+      }
+      button,
+      select {
+        font: inherit;
+        color: var(--ink);
+        background: var(--panel);
+        border: 1px solid var(--line);
+        border-radius: 6px;
+        padding: 6px 12px;
+        cursor: pointer;
+      }
+      button:hover:not(:disabled) {
+        border-color: var(--accent);
+      }
+      button:disabled {
+        opacity: 0.45;
+        cursor: default;
+      }
+      button.primary {
+        background: var(--accent);
+        border-color: var(--accent);
+        color: var(--on-accent);
+      }
+      :focus-visible {
+        outline: 2px solid var(--accent);
+        outline-offset: 2px;
+      }
+      #tp {
+        --u: clamp(56px, 17vmin, 88px);
+        --pad: max(16px, env(safe-area-inset-left));
+        --padr: max(16px, env(safe-area-inset-right));
+        position: fixed;
+        inset: 0;
+        display: none;
+        pointer-events: none;
+        z-index: 5;
+      }
+      #tp.on {
+        display: block;
+      }
+      #tp * {
+        pointer-events: auto;
+        touch-action: none;
+        user-select: none;
+        -webkit-user-select: none;
+        -webkit-touch-callout: none;
+      }
+      #tp b {
+        position: absolute;
+        display: grid;
+        place-items: center;
+        background: rgba(255, 255, 255, 0.18);
+        color: rgba(255, 255, 255, 0.85);
+        font-weight: 700;
+        font-size: calc(var(--u) * 0.36);
+      }
+      #tp b.p {
+        background: rgba(255, 255, 255, 0.45);
+      }
+      #tp .pad {
+        position: absolute;
+        width: calc(var(--u) * 3.2);
+        height: calc(var(--u) * 3.2);
+        bottom: calc(var(--u) * 0.4 + env(safe-area-inset-bottom));
+        border-radius: 50%;
+        background: rgba(255, 255, 255, 0.06);
+      }
+      #dpad {
+        left: var(--pad);
+      }
+      #face {
+        right: var(--padr);
+      }
+      #tp .pad b {
+        width: var(--u);
+        height: var(--u);
+        border-radius: 50%;
+        pointer-events: none;
+      }
+      #tp .pad [data-b="UP"],
+      #tp .pad [data-b="X"] {
+        left: calc(var(--u) * 1.1);
+        top: calc(var(--u) * 0.2);
+      }
+      #tp .pad [data-b="DOWN"],
+      #tp .pad [data-b="B"] {
+        left: calc(var(--u) * 1.1);
+        top: calc(var(--u) * 2);
+      }
+      #tp .pad [data-b="LEFT"],
+      #tp .pad [data-b="Y"] {
+        left: calc(var(--u) * 0.2);
+        top: calc(var(--u) * 1.1);
+      }
+      #tp .pad [data-b="RIGHT"],
+      #tp .pad [data-b="A"] {
+        left: calc(var(--u) * 2);
+        top: calc(var(--u) * 1.1);
+      }
+      #dpad b::before {
+        content: "";
+        width: 0;
+        height: 0;
+        border-style: solid;
+        border-color: transparent;
+      }
+      #dpad [data-b="UP"]::before {
+        border-width: 0 calc(var(--u) * 0.17) calc(var(--u) * 0.26);
+        border-bottom-color: currentColor;
+      }
+      #dpad [data-b="DOWN"]::before {
+        border-width: calc(var(--u) * 0.26) calc(var(--u) * 0.17) 0;
+        border-top-color: currentColor;
+      }
+      #dpad [data-b="LEFT"]::before {
+        border-width: calc(var(--u) * 0.17) calc(var(--u) * 0.26) calc(var(--u) * 0.17) 0;
+        border-right-color: currentColor;
+      }
+      #dpad [data-b="RIGHT"]::before {
+        border-width: calc(var(--u) * 0.17) 0 calc(var(--u) * 0.17) calc(var(--u) * 0.26);
+        border-left-color: currentColor;
+      }
+      #tp .sh {
+        width: calc(var(--u) * 1.6);
+        height: calc(var(--u) * 0.7);
+        border-radius: calc(var(--u) * 0.2);
+        bottom: calc(var(--u) * 4 + env(safe-area-inset-bottom));
+      }
+      #tp .sh.l {
+        left: var(--pad);
+      }
+      #tp .sh.r {
+        right: var(--padr);
+      }
+      #ss {
+        position: absolute;
+        left: 50%;
+        transform: translateX(-50%);
+        bottom: calc(var(--u) * 0.5 + env(safe-area-inset-bottom));
+        display: flex;
+        gap: calc(var(--u) * 0.25);
+        pointer-events: none;
+      }
+      #ss b {
+        position: static;
+        width: calc(var(--u) * 1.3);
+        height: calc(var(--u) * 0.5);
+        border-radius: calc(var(--u) * 0.25);
+        font-size: calc(var(--u) * 0.24);
+      }
+      #toast {
+        position: fixed;
+        left: 50%;
+        bottom: calc(20px + env(safe-area-inset-bottom, 0px));
+        transform: translateX(-50%);
+        background: var(--ink);
+        color: var(--bg);
+        padding: 8px 16px;
+        border-radius: 8px;
+        font-size: 0.88rem;
+        opacity: 0;
+        pointer-events: none;
+        transition: opacity 0.2s;
+        z-index: 30;
+      }
+      #toast.on {
+        opacity: 1;
+      }
+      @media (prefers-reduced-motion: reduce) {
+        #toast {
+          transition: none;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <div id="status" hidden></div>
+      <div id="stage">
+        <canvas id="cv" width="256" height="224" aria-label="ゲーム画面"></canvas>
+        <div id="empty"><button class="primary" id="pick2">ROMを開く</button></div>
+      </div>
+    </main>
+    <div id="toast" role="status"></div>
+    <div id="tp" aria-hidden="true">
+      <div id="dpad" class="pad">
+        <b data-b="UP"></b><b data-b="DOWN"></b><b data-b="LEFT"></b><b data-b="RIGHT"></b>
+      </div>
+      <div id="face" class="pad">
+        <b data-b="X">X</b><b data-b="Y">Y</b><b data-b="A">A</b><b data-b="B">B</b>
+      </div>
+      <b class="sh l" data-b="L">L</b><b class="sh r" data-b="R">R</b>
+      <div id="ss"><b data-b="SELECT">Select</b><b data-b="START">Start</b></div>
+    </div>
+    <input type="file" id="file" accept=".sfc,.smc,.bin" hidden />
+
+    <!-- 各コンポーネントの読み込み -->
+    <script src="cart.js"></script>
+    <script src="ppu.js"></script>
+    <script src="libspc.js"></script>
+    <script src="apu.js"></script>
+    <script src="dma.js"></script>
+    <script src="joypad.js"></script>
+    <script src="bus.js"></script>
+    <script src="cpu.js"></script>
+    <script src="snes.js"></script>
+
+    <!-- UI・描画・入力バインディング -->
+    <script>
+      (function () {
+        "use strict";
+        var $ = function (i) {
+          return document.getElementById(i);
+        };
+        var cv = $("cv"),
+          cx = cv.getContext("2d"),
+          stage = $("stage"),
+          imageData = cx.createImageData(256, 224);
+
+        var FRAME = 1000 / 60.0988;
+        var MASK = {
+          A: 0x0080,
+          B: 0x8000,
+          X: 0x0040,
+          Y: 0x4000,
+          L: 0x0020,
+          R: 0x0010,
+          START: 0x1000,
+          SELECT: 0x2000,
+          UP: 0x0800,
+          DOWN: 0x0400,
+          LEFT: 0x0200,
+          RIGHT: 0x0100,
+        };
+        var ALL_BITS = [
+          MASK.A, MASK.B, MASK.X, MASK.Y,
+          MASK.L, MASK.R, MASK.START, MASK.SELECT,
+          MASK.UP, MASK.DOWN, MASK.LEFT, MASK.RIGHT
+        ];
+        var KEYS = {
+          KeyX: MASK.A,
+          KeyZ: MASK.B,
+          KeyS: MASK.X,
+          KeyA: MASK.Y,
+          KeyQ: MASK.L,
+          KeyW: MASK.R,
+          Enter: MASK.START,
+          ShiftLeft: MASK.SELECT,
+          ShiftRight: MASK.SELECT,
+          ArrowUp: MASK.UP,
+          ArrowDown: MASK.DOWN,
+          ArrowLeft: MASK.LEFT,
+          ArrowRight: MASK.RIGHT,
+        };
+        var PADBTN = {
+          0: MASK.B,
+          1: MASK.A,
+          2: MASK.Y,
+          3: MASK.X,
+          4: MASK.L,
+          5: MASK.R,
+          8: MASK.SELECT,
+          9: MASK.START,
+          12: MASK.UP,
+          13: MASK.DOWN,
+          14: MASK.LEFT,
+          15: MASK.RIGHT,
+        };
+
+        var emulator = null,
+          romName = "",
+          running = false,
+          paused = false,
+          autoPaused = false,
+          held = 0,
+          touchHeld = 0,
+          ptrs = {},
+          acc = 0,
+          last = 0;
+
+        var tt = 0;
+        function toast(t) {
+          var e = $("toast");
+          e.textContent = t;
+          e.className = "on";
+          clearTimeout(tt);
+          tt = setTimeout(function () {
+            e.className = "";
+          }, 2200);
+        }
+        function status(t) {
+          $("status").textContent = t;
+        }
+
+        function pollPad() {
+          var m = held | touchHeld,
+            pads = navigator.getGamepads ? navigator.getGamepads() : [];
+          for (var i = 0; i < pads.length; i++) {
+            var g = pads[i];
+            if (!g || !g.connected) continue;
+            for (var b in PADBTN) {
+              if (g.buttons[b] && g.buttons[b].pressed) m |= PADBTN[b];
+            }
+            if (g.axes[0] < -0.5) m |= MASK.LEFT;
+            if (g.axes[0] > 0.5) m |= MASK.RIGHT;
+            if (g.axes[1] < -0.5) m |= MASK.UP;
+            if (g.axes[1] > 0.5) m |= MASK.DOWN;
+            break;
+          }
+          return m;
+        }
+
+        function syncJoypad() {
+          if (!emulator) return;
+          var mask = pollPad();
+          for (var i = 0; i < ALL_BITS.length; i++) {
+            var bit = ALL_BITS[i];
+            emulator.joypad.setButton(0, bit, (mask & bit) !== 0);
+          }
+        }
+
+        function draw() {
+          if (!emulator) return;
+          imageData.data.set(emulator.ppu.frameBuffer);
+          cx.putImageData(imageData, 0, 0);
+        }
+
+        function tick(t) {
+          requestAnimationFrame(tick);
+          if (!running || paused || !emulator) {
+            last = t;
+            return;
+          }
+          acc += Math.min(t - last, 100);
+          last = t;
+
+          try {
+            var n = 0;
+            while (acc >= FRAME && n < 3) {
+              syncJoypad();
+              emulator.stepFrame();
+              acc -= FRAME;
+              n++;
+            }
+            if (acc > FRAME * 3) acc = 0;
+            if (n > 0) draw();
+          } catch (err) {
+            paused = true;
+            draw();
+            status("Stopped: " + err.message);
+            toast("エラーで停止しました: " + err.message);
+            console.error(err);
+          }
+        }
+
+        async function openRom(file) {
+          try {
+            if (emulator && emulator.apu) emulator.apu.stopAudio();
+            var buffer = await file.arrayBuffer();
+            emulator = new snes(buffer);
+            emulator.reset();
+            if (emulator.apu) emulator.apu.startAudio();
+
+            romName = file.name.replace(/\.[^.]+$/, "");
+            running = true;
+            paused = false;
+            acc = 0;
+            last = performance.now();
+
+            $("empty").style.display = "none";
+            document.title = romName + " - SNES エミュレータ";
+            status("Running: " + romName);
+          } catch (err) {
+            toast("ROMを読み込めませんでした");
+            console.error(err);
+          }
+        }
+
+        function togglePause() {
+          if (!running || !emulator) return;
+          paused = !paused;
+          if (paused) {
+            if (emulator.apu) emulator.apu.stopAudio();
+            status(romName + " 一時停止中");
+            toast("一時停止");
+          } else {
+            if (emulator.apu) emulator.apu.startAudio();
+            last = performance.now();
+            toast("再開");
+          }
+        }
+
+        function resetGame() {
+          if (!running || !emulator) return;
+          emulator.reset();
+          if (emulator.apu) emulator.apu.startAudio();
+          paused = false;
+          acc = 0;
+          last = performance.now();
+          toast("リセットしました");
+        }
+
+        function fullscreen() {
+          if (document.fullscreenElement) document.exitFullscreen();
+          else if (stage.requestFullscreen) stage.requestFullscreen();
+        }
+
+        $("pick2").onclick = function () {
+          $("file").click();
+        };
+        $("file").onchange = function (e) {
+          var f = e.target.files[0];
+          e.target.value = "";
+          if (f) openRom(f);
+        };
+
+        ["dragenter", "dragover"].forEach(function (n) {
+          window.addEventListener(n, function (e) {
+            e.preventDefault();
+            stage.classList.add("drag");
+          });
+        });
+        ["dragleave", "drop"].forEach(function (n) {
+          window.addEventListener(n, function (e) {
+            e.preventDefault();
+            stage.classList.remove("drag");
+          });
+        });
+        window.addEventListener("drop", function (e) {
+          var f = e.dataTransfer && e.dataTransfer.files[0];
+          if (f) openRom(f);
+        });
+
+        window.addEventListener("keydown", function (e) {
+          if (e.target.tagName === "SELECT" || e.target.tagName === "INPUT") return;
+          if (KEYS[e.code]) {
+            held |= KEYS[e.code];
+            e.preventDefault();
+          } else if (e.repeat) {
+            return;
+          } else if (e.code === "KeyP") {
+            togglePause();
+          } else if (e.code === "KeyO") {
+            $("file").click();
+          } else if (e.code === "KeyR") {
+            resetGame();
+          } else if (e.code === "KeyF") {
+            fullscreen();
+          }
+        });
+        window.addEventListener("keyup", function (e) {
+          if (KEYS[e.code]) {
+            held &= ~KEYS[e.code];
+            e.preventDefault();
+          }
+        });
+        window.addEventListener("blur", function () {
+          held = 0;
+          if (emulator && emulator.joypad) emulator.joypad.state.fill(0);
+        });
+
+        document.addEventListener("visibilitychange", function () {
+          if (document.hidden) {
+            if (running && !paused) {
+              togglePause();
+              autoPaused = true;
+            }
+          } else if (autoPaused) {
+            autoPaused = false;
+            if (paused) togglePause();
+          }
+        });
+
+        // タッチコントローラ処理
+        var tp = $("tp");
+        var THUMB = 0.72;
+        function padHits(pad, px, py, on) {
+          var bs = pad.querySelectorAll("[data-b]"),
+            i,
+            r,
+            rad,
+            dx,
+            dy;
+          for (i = 0; i < bs.length; i++) {
+            r = bs[i].getBoundingClientRect();
+            rad = r.width / 2;
+            dx = px - (r.left + rad);
+            dy = py - (r.top + r.height / 2);
+            if (Math.sqrt(dx * dx + dy * dy) < rad * (1 + THUMB)) on[bs[i].dataset.b] = 1;
+          }
+        }
+        function recalc() {
+          var m = 0,
+            on = {},
+            id,
+            o,
+            n;
+          for (id in ptrs) {
+            o = ptrs[id];
+            if (o.el.classList.contains("pad")) padHits(o.el, o.x, o.y, on);
+            else on[o.el.dataset.b] = 1;
+          }
+          if (on.LEFT && on.RIGHT) on.LEFT = on.RIGHT = 0;
+          if (on.UP && on.DOWN) on.UP = on.DOWN = 0;
+          for (n in on) if (on[n]) m |= MASK[n];
+          touchHeld = m;
+          Array.prototype.forEach.call(tp.querySelectorAll("[data-b]"), function (b) {
+            b.classList.toggle("p", !!on[b.dataset.b]);
+          });
+        }
+        tp.addEventListener("pointerdown", function (e) {
+          var el = e.target.closest("[data-b],.pad");
+          if (!el) return;
+          e.preventDefault();
+          try {
+            el.setPointerCapture(e.pointerId);
+          } catch (x) {}
+          ptrs[e.pointerId] = { el: el, x: e.clientX, y: e.clientY };
+          recalc();
+        });
+        tp.addEventListener("pointermove", function (e) {
+          var o = ptrs[e.pointerId];
+          if (o) {
+            o.x = e.clientX;
+            o.y = e.clientY;
+            recalc();
+          }
+        });
+        ["pointerup", "pointercancel"].forEach(function (n) {
+          tp.addEventListener(n, function (e) {
+            delete ptrs[e.pointerId];
+            recalc();
+          });
+        });
+        tp.addEventListener("contextmenu", function (e) {
+          e.preventDefault();
+        });
+
+        ["gesturestart", "gesturechange", "gestureend"].forEach(function (n) {
+          document.addEventListener(n, function (e) {
+            e.preventDefault();
+          });
+        });
+        var lastTouchEnd = 0;
+        document.addEventListener(
+          "touchend",
+          function (e) {
+            var now = Date.now();
+            if (now - lastTouchEnd < 350 && e.target.tagName !== "BUTTON") e.preventDefault();
+            lastTouchEnd = now;
+          },
+          { passive: false }
+        );
+        document.addEventListener(
+          "touchmove",
+          function (e) {
+            if (e.touches.length > 1) e.preventDefault();
+          },
+          { passive: false }
+        );
+        window.addEventListener(
+          "pointerdown",
+          function (e) {
+            if (e.pointerType === "touch") tp.classList.add("on");
+          },
+          true
+        );
+        window.addEventListener(
+          "keydown",
+          function () {
+            tp.classList.remove("on");
+          },
+          true
+        );
+
+        status("ROMを読み込んでください");
+        requestAnimationFrame(tick);
+      })();
+    </script>
+  </body>
+</html>
