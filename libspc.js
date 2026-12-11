@@ -15,9 +15,9 @@ const SMOOTH_CONFIG = {
   // 出力ローパス (4次バターワース = 2段Biquad)
   lowpassHz: 15500,
   // 出力ゲイン (旧: tanh飽和 x4 → 歪みの主因。リミッタ併用なので 3 前後が目安)
-  outputGain: 2.0,
+  outputGain: 1.0,
   // リミッタ天井 / リリース係数 (32kHzで毎サンプル適用)
-  limiterCeil: 9.98,
+  limiterCeil: 0.98,
   limiterRelease: 0.9998,
   // 既存の「臨場感」エフェクト (コムフィルタ的な金属感が気になる場合は false)
   earlyReflections: true,
@@ -1146,8 +1146,7 @@ class DSP {
     if (output > 32767) output = 32767; else if (output < -32768) output = -32768;
     return output & ~1;
   }
-
-  brrDecode(v) {
+brrDecode(v) {
     const ram = this.ram;
     let nybbles = (this._brrByte << 8) | ram[(v.brrAddress + v.brrOffset + 1) & 0xffff];
     const header = this._brrHeader;
@@ -1155,37 +1154,42 @@ class DSP {
     const scale = (header >> 4) & 15;
     const buf = v.buffer;
     for (let n = 0; n < 4; n++) {
-      let s = ((nybbles << 16) >> 16) >> 12;
-      nybbles <<= 4;
-      if (scale <= 12) { s <<= scale; s >>= 1; } else { s &= ~0x7ff; }
+      // 4bit符号付きニブルを正確に抽出
+      let s = (nybbles >> 12) & 0x0f;
+      if (s >= 8) s -= 16;
+      nybbles = (nybbles << 4) & 0xffff;
+
+      if (scale <= 12) {
+        s = (s << scale) >> 1;
+      } else {
+        s = (s < 0) ? -2048 : 0; // scale 13..15 の実機挙動
+      }
+
       let o = v.bufferOffset;
       if (--o < 0) o = 11; const p1 = buf[o];
       if (--o < 0) o = 11; const p2 = buf[o] >> 1;
+
       switch (filter) {
         case 1:
-          s += p1 >> 1;
-          s += (-p1) >> 5;
+          s += (p1 >> 1) + ((-p1) >> 5);
           break;
         case 2:
-          s += p1;
-          s -= p2;
-          s += p2 >> 4;
-          s += (p1 * -3) >> 6;
+          s += p1 - p2 + (p2 >> 4) + ((p1 * -3) >> 6);
           break;
         case 3:
-          s += p1;
-          s -= p2;
-          s += (p1 * -13) >> 7;
-          s += (p2 * 3) >> 4;
+          s += p1 - p2 + ((p1 * -13) >> 7) + ((p2 * 3) >> 4);
           break;
       }
-      if (s > 32767) s = 32767; else if (s < -32768) s = -32768;
+
+      // 15bit範囲にクランプ後、16bitへ左シフトして符号拡張（ラップアラウンド再現）
+      if (s > 32767) s = 32767;
+      else if (s < -32768) s = -32768;
       s = ((s << 1) << 16) >> 16;
+
       buf[v.bufferOffset] = s;
       if (++v.bufferOffset >= 12) v.bufferOffset = 0;
     }
   }
-
   // ---- ボイスパイプライン ------------------------------------------------
   voiceOutput(v, ch) {
     const amp = (this.latchOutput * v.volume[ch]) >> 7;

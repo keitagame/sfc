@@ -76,7 +76,6 @@ class bus {
         const bank = (addr >>> 16) & 0xff;
         const offset = addr & 0xffff;
         let value = undefined;
-
         if (bank === 0x7e || bank === 0x7f) {
             value = this.wram[((bank & 0x01) << 16) | offset];
         } else if ((bank & 0x7f) <= 0x3f) {
@@ -86,10 +85,11 @@ class bus {
                 value = this.readBbus(offset & 0xff);
             } else if (offset >= 0x4000 && offset <= 0x43ff) {
                 value = this.readCpuIo(offset);
-            } else if (offset >= 0x2000 && offset < 0x8000 && !(offset >= 0x6000)) {
-                value = undefined; // 未割り当て領域はオープンバス
             }
+            
         }
+
+        
 
         if (value === undefined && this.cart) {
             value = this.cart.read(bank, offset, this.mdr);
@@ -174,7 +174,8 @@ class bus {
                 const vblank = (this.ppu && this.ppu.inVblank) ? 0x80 : 0x00;
                 const dot = this.ppu ? this.ppu.hDot : 0;
                 const hblank = (dot >= 274 || dot < 1) ? 0x40 : 0x00;
-                return vblank | hblank | (this.mdr & 0x3e);
+                const busy = (this.autoJoypadEnabled && this.ppu && this.ppu.inVblank && this.ppu.scanline < 228) ? 0x01 : 0x00;
+                return vblank | hblank | busy | (this.mdr & 0x3e);
             }
             case 0x4214: return this.rddiv & 0xff;
             case 0x4215: return (this.rddiv >> 8) & 0xff;

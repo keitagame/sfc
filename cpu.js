@@ -387,11 +387,61 @@ class cpu {
         }
     }
 
+    adcDec(a, v, nib) {
+        let c = this.p & 1, r = 0;
+        for (let i = 0; i < nib; i++) {
+            const sh = i * 4;
+            let n = ((a >> sh) & 15) + ((v >> sh) & 15) + c;
+            if (i < nib - 1) {
+                if (n > 9) n += 6;
+                c = n > 15 ? 1 : 0;
+                r |= (n & 15) << sh;
+            } else {
+                const pre = r | ((n & 15) << sh);
+                this.setFlag(0x40, (~(a ^ v) & (a ^ pre) & (1 << (nib * 4 - 1))) !== 0);
+                if (n > 9) n += 6;
+                c = n > 15 ? 1 : 0;
+                r |= (n & 15) << sh;
+            }
+        }
+        this.setFlag(0x01, c === 1);
+        return r;
+    }
+
+    sbcDec(a, v, nib) {
+        v = (~v) & ((1 << (nib * 4)) - 1);
+        let c = this.p & 1, r = 0;
+        for (let i = 0; i < nib; i++) {
+            const sh = i * 4;
+            let n = ((a >> sh) & 15) + ((v >> sh) & 15) + c;
+            if (i < nib - 1) {
+                if (n <= 15) n -= 6;
+                c = n > 15 ? 1 : 0;
+                r |= (n & 15) << sh;
+            } else {
+                const pre = r | ((n & 15) << sh);
+                this.setFlag(0x40, (~(a ^ v) & (a ^ pre) & (1 << (nib * 4 - 1))) !== 0);
+                if (n <= 15) n -= 6;
+                c = n > 15 ? 1 : 0;
+                r |= (n & 15) << sh;
+            }
+        }
+        this.setFlag(0x01, c === 1);
+        return r;
+    }
+
     opAdc(val) {
         const c = (this.p & 0x01) ? 1 : 0;
+        const dec = (this.p & 0x08) !== 0;
         if (this.is8BitA) {
             const a8 = this.a & 0xff;
             const v8 = val & 0xff;
+            if (dec) {
+                const r = this.adcDec(a8, v8, 2);
+                this.a = (this.a & 0xff00) | r;
+                this.updateNZ8(r);
+                return;
+            }
             const res = a8 + v8 + c;
             this.setFlag(0x01, res > 0xff);
             this.setFlag(0x40, (~(a8 ^ v8) & (a8 ^ res) & 0x80) !== 0);
@@ -399,6 +449,11 @@ class cpu {
             this.updateNZ8(res);
         } else {
             const v16 = val & 0xffff;
+            if (dec) {
+                this.a = this.adcDec(this.a, v16, 4);
+                this.updateNZ16(this.a);
+                return;
+            }
             const res = this.a + v16 + c;
             this.setFlag(0x01, res > 0xffff);
             this.setFlag(0x40, (~(this.a ^ v16) & (this.a ^ res) & 0x8000) !== 0);
@@ -408,6 +463,17 @@ class cpu {
     }
 
     opSbc(val) {
+        if (this.p & 0x08) {
+            if (this.is8BitA) {
+                const r = this.sbcDec(this.a & 0xff, val & 0xff, 2);
+                this.a = (this.a & 0xff00) | r;
+                this.updateNZ8(r);
+            } else {
+                this.a = this.sbcDec(this.a, val & 0xffff, 4);
+                this.updateNZ16(this.a);
+            }
+            return;
+        }
         this.opAdc(this.is8BitA ? (~val & 0xff) : (~val & 0xffff));
     }
 

@@ -185,7 +185,7 @@ class dma {
                 }
             }
 
-            nltr = (nltr - 1) & 0xff;
+            nltr = (nltr & 0x80) | (((nltr & 0x7f) - 1) & 0x7f);
             this.hdmaDoTransfer[ch] = (nltr & 0x80) !== 0 ? 1 : 0;
 
             this.regs[base + 0x08] = a2a & 0xff;

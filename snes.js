@@ -63,9 +63,11 @@ class snes {
                 delta = this.cpu.cycles - prev;
                 if (delta <= 0) delta = 1;
             }
+            
+            
             lineCycles += delta;
             this.apu.step(delta);
-
+            this.cart.step(delta); 
             const dot = Math.min(DOTS_PER_LINE - 1, Math.floor((lineCycles / CYCLES_PER_LINE) * DOTS_PER_LINE));
             ppu.hDot = dot;
             bus.checkIrq(ppu.scanline, prevDot, dot);
