@@ -77,7 +77,7 @@ class snes {
                 bus.nmiLate = false;
                 this.cpu.nmi();
             }
-            if (!this.dma.isActive && bus.pollIrq()) {
+            if (!this.dma.isActive && (bus.pollIrq() || this.cart.pollIrq())) {
                 this.cpu.irq();
             }
         }

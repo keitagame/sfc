@@ -51,7 +51,9 @@ class cart {
     reset() {
         if (this.chip && this.chip.reset) this.chip.reset();
     }
-
+    pollIrq() {
+        return (this.chip && this.chip.pollIrq) ? this.chip.pollIrq() : false;
+    }
     // step() (snes.js から呼ばれる)
     step(cpuCycles) {
         if (this.chip && this.chip.step) this.chip.step(cpuCycles);

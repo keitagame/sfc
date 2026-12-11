@@ -442,12 +442,13 @@
 
           try {
             var n = 0;
-            while (acc >= FRAME && n < 3) {
+            
+            //while (acc >= FRAME && n < 3) {
               syncJoypad();
               emulator.stepFrame();
               acc -= FRAME;
               n++;
-            }
+            //}
             if (acc > FRAME * 3) acc = 0;
             if (n > 0) draw();
           } catch (err) {
